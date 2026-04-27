@@ -13,7 +13,10 @@ RoboticartsPad::RoboticartsPad(const std::string& node_name)
 			}
 	  );
 
-    cmd_vel_pub = this->create_publisher<geometry_msgs::msg::Twist>(cmd_vel_topic, 10);
+    if (use_stamped_vel)
+      cmd_vel_pub_stamped = this->create_publisher<geometry_msgs::msg::TwistStamped>(cmd_vel_topic, 10);
+    else
+      cmd_vel_pub = this->create_publisher<geometry_msgs::msg::Twist>(cmd_vel_topic, 10);
     
     timer = this->create_wall_timer(
         std::chrono::milliseconds(20),
@@ -64,6 +67,7 @@ void RoboticartsPad::readRosParams(){
     vertical_cross_pad          = readKeyParam("vertical_cross_pad",          10, ANALOG);
 
     driver_name = this->declare_parameter("pad_settings.driver", "ds4drv");
+    use_stamped_vel = this->declare_parameter("pad_settings.use_stamped_vel", true);
 
     if (driver_name == "ds4drv")
         driver = DS4DRV;
@@ -511,7 +515,18 @@ void RoboticartsPad::pubTwist(geometry_msgs::msg::Twist twist, uint8_t precissio
     twist.linear.x = std::round(twist.linear.x*exp)/float(exp);
     twist.linear.y = std::round(twist.linear.y*exp)/float(exp);
     twist.angular.z = std::round(twist.angular.z*exp)/float(exp);
-    cmd_vel_pub->publish(twist);
+
+    if(use_stamped_vel)
+    {
+      geometry_msgs::msg::TwistStamped twist_stamped;
+      twist_stamped.header.stamp = this->now();
+      twist_stamped.twist = twist;
+      cmd_vel_pub_stamped->publish(twist_stamped);
+    }
+    else
+    {
+      cmd_vel_pub->publish(twist);
+    }
 }
 
 
@@ -525,9 +540,18 @@ void RoboticartsPad::pubZeroTwistOnce(){
 
     if(zeroTwistFlag){
         
+      if(use_stamped_vel)
+      {
+        geometry_msgs::msg::TwistStamped twist_stamped;
+        twist_stamped.header.stamp = this->now();
+        cmd_vel_pub_stamped->publish(twist_stamped);
+      }
+      else
+      {
         geometry_msgs::msg::Twist zero_twist;
         cmd_vel_pub->publish(zero_twist);
         zeroTwistFlag = false;
+      }
     }
 }
 

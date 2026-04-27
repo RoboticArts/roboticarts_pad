@@ -28,7 +28,7 @@ def generate_launch_description():
     declared_arguments.append(
         DeclareLaunchArgument(
             "cmd_vel",
-            default_value="cmd_vel",
+            default_value="/robot/robot_base_controller/cmd_vel",
             description="Command velocity topic"
         )
     )
@@ -102,7 +102,8 @@ def generate_launch_description():
             pad_twist,
             {
                 "cmd_vel_topic": cmd_vel,
-                "pad_settings.driver": driver
+                "pad_settings.driver": driver,
+                "pad_settings.use_stamped_vel": True
             }
         ]
     )

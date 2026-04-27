@@ -4,6 +4,7 @@
 #include <std_msgs/msg/string.hpp>
 #include <sensor_msgs/msg/joy.hpp>
 #include <geometry_msgs/msg/twist.hpp>
+#include <geometry_msgs/msg/twist_stamped.hpp>
 #include <math.h>
 
 class RoboticartsPad : public rclcpp::Node
@@ -16,6 +17,7 @@ class RoboticartsPad : public rclcpp::Node
 
     rclcpp::Subscription<sensor_msgs::msg::Joy>::SharedPtr joy_sub;
     rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_pub;
+    rclcpp::Publisher<geometry_msgs::msg::TwistStamped>::SharedPtr cmd_vel_pub_stamped;
     rclcpp::TimerBase::SharedPtr timer;
 
     std::string nodeName;
@@ -28,6 +30,7 @@ class RoboticartsPad : public rclcpp::Node
     float MAX_ANALOG_VALUE, MIN_ANALOG_VALUE;
 
     std::string driver_name;
+    bool use_stamped_vel;
     uint8_t driver;
     enum driver_type {DS4DRV, GENERIC};
 
