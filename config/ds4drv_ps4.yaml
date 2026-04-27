@@ -1,24 +1,25 @@
-
-pad_map:
-
-  square_button:   [0,  'digital']
-  x_button:        [1,  'digital']
-  circle_button:   [2,  'digital']
-  triangle_button: [3,  'digital']
-  L1_button:       [4,  'digital'] 
-  R1_button:       [5,  'digital'] 
-  share_button:    [8,  'digital']
-  options_button:  [9,  'digital']
-  L3_button:       [10, 'digital']
-  R3_button:       [11, 'digital']
-  ps4_button:      [12, 'digital']
-  touchpad_button: [13, 'digital']
-
-  horizontal_axis_stick_left:  [0,  'analog']
-  vertical_axis_stick_left:    [1,  'analog']
-  horizontal_axis_stick_right: [2,  'analog']
-  L2_trigger:                  [3,  'analog']
-  R2_trigger:                  [4,  'analog']
-  vertical_axis_stick_right:   [5,  'analog']
-  horizontal_cross_pad:        [9,  'analog']
-  vertical_cross_pad:          [10, 'analog']
+---
+/**:
+  roboticarts_pad:
+    ros__parameters:
+      pad_map:
+        square_button:   { id: 0,  type: digital }
+        x_button:        { id: 1,  type: digital }
+        circle_button:   { id: 2,  type: digital }
+        triangle_button: { id: 3,  type: digital }
+        L1_button:       { id: 4,  type: digital } 
+        R1_button:       { id: 5,  type: digital } 
+        share_button:    { id: 8,  type: digital }
+        options_button:  { id: 9,  type: digital }
+        L3_button:       { id: 10, type: digital }
+        R3_button:       { id: 11, type: digital }
+        ps4_button:      { id: 12, type: digital }
+        touchpad_button: { id: 13, type: digital }
+        horizontal_axis_stick_left:  { id: 0,  type: analog }
+        vertical_axis_stick_left:    { id: 1,  type: analog }
+        horizontal_axis_stick_right: { id: 2,  type: analog }
+        L2_trigger:                  { id: 3,  type: analog }
+        R2_trigger:                  { id: 4,  type: analog }
+        vertical_axis_stick_right:   { id: 5,  type: analog }
+        horizontal_cross_pad:        { id: 9,  type: analog }
+        vertical_cross_pad:          { id: 10, type: analog }

@@ -1,19 +1,29 @@
 
-#include <roboticarts_pad/roboticarts_pad.h>
+#include <roboticarts_pad/roboticarts_pad.hpp>
 
-
-RoboticartsPad::RoboticartsPad(ros::NodeHandle nodehandle):_nh(nodehandle)
+RoboticartsPad::RoboticartsPad(const std::string& node_name)
+  : rclcpp::Node(node_name)
 {
-    nodeName = ros::this_node::getName();
     readRosParams();
 
-    joy_sub = _nh.subscribe("joy", 1, &RoboticartsPad::joyCallback, this);
-    cmd_vel_pub = _nh.advertise<geometry_msgs::Twist>(cmd_vel_topic, 1000);
+    joy_sub = this->create_subscription<sensor_msgs::msg::Joy>(
+			"joy", 10,
+			[this](sensor_msgs::msg::Joy::SharedPtr msg) {
+					this->joyCallback(msg);
+			}
+	  );
+
+    cmd_vel_pub = this->create_publisher<geometry_msgs::msg::Twist>(cmd_vel_topic, 10);
     
+    timer = this->create_wall_timer(
+        std::chrono::milliseconds(20),
+        std::bind(&RoboticartsPad::run, this)
+    );
+
     _current_linear = LINEAR_INIT;
     _current_angular = ANGULAR_INIT;
     
-    ROS_INFO("%s node ready!",nodeName.c_str());
+    RCLCPP_INFO(this->get_logger(), "%s node ready!",nodeName.c_str());
 
     waitJoystick();
 }
@@ -21,15 +31,15 @@ RoboticartsPad::RoboticartsPad(ros::NodeHandle nodehandle):_nh(nodehandle)
 
 void RoboticartsPad::readRosParams(){
 
-    ros::param::param<std::string>(nodeName + "/cmd_vel_topic", cmd_vel_topic, "cmd_vel");
+    cmd_vel_topic = this->declare_parameter<std::string>("cmd_vel_topic", "cmd_vel");
 
-    ros::param::param<float>(nodeName + "/pad_twist/linear_init", LINEAR_INIT , 0.3);
-    ros::param::param<float>(nodeName + "/pad_twist/linear_increment", LINEAR_INCREMENT, 0.1);
-    ros::param::param<float>(nodeName + "/pad_twist/linear_max", LINEAR_MAX, 3.0);
+    LINEAR_INIT = this->declare_parameter("pad_twist.linear_init", 0.3);
+    LINEAR_INCREMENT = this->declare_parameter("pad_twist.linear_increment", 0.1);
+    LINEAR_MAX = this->declare_parameter("pad_twist.linear_max", 3.0);
 
-    ros::param::param<float>(nodeName + "/pad_twist/angular_init", ANGULAR_INIT, 0.5);
-    ros::param::param<float>(nodeName + "/pad_twist/angular_increment", ANGULAR_INCREMENT, 0.5);
-    ros::param::param<float>(nodeName + "/pad_twist/angular_max", ANGULAR_MAX, 3.0);
+    ANGULAR_INIT = this->declare_parameter("pad_twist.angular_init", 0.5);
+    ANGULAR_INCREMENT = this->declare_parameter("pad_twist.angular_increment", 0.5);
+    ANGULAR_MAX = this->declare_parameter("pad_twist.angular_max", 3.0);
 
     square_button   = readKeyParam("square_button",   0, DIGITAL);
     x_button        = readKeyParam("x_button",        1, DIGITAL);
@@ -53,16 +63,16 @@ void RoboticartsPad::readRosParams(){
     horizontal_cross_pad        = readKeyParam("horizontal_cross_pad",        9, ANALOG);
     vertical_cross_pad          = readKeyParam("vertical_cross_pad",          10, ANALOG);
 
-    ros::param::param<std::string>(nodeName + "/pad_settings/driver", driver_name, "ds4drv");
+    driver_name = this->declare_parameter("pad_settings.driver", "ds4drv");
 
     if (driver_name == "ds4drv")
         driver = DS4DRV;
     if (driver_name == "generic")
         driver = GENERIC;
 
-    ros::param::param<float>(nodeName + "/pad_settings/min_analog_value", MIN_ANALOG_VALUE, -1.0);
-    ros::param::param<float>(nodeName + "/pad_settings/max_analog_value", MAX_ANALOG_VALUE, 1.0);
-    ros::param::param<double>(nodeName + "/pad_settings/timeout_connection", TIMEOUT_CONNECTION, 2.0);
+    MIN_ANALOG_VALUE = this->declare_parameter<float>("pad_settings.min_analog_value", -1.0);
+    MAX_ANALOG_VALUE = this->declare_parameter<float>("pad_settings.max_analog_value", 1.0);
+    TIMEOUT_CONNECTION = this->declare_parameter<float>("pad_settings.timeout_connection", 2.0);
 
     if (driver == GENERIC)
         TIMEOUT_CONNECTION = 60*60;
@@ -72,59 +82,62 @@ void RoboticartsPad::readRosParams(){
 RoboticartsPad::key RoboticartsPad::readKeyParam(std::string key_name, uint8_t default_id, uint8_t default_type){
 
     RoboticartsPad::key keyParam;
-    XmlRpc::XmlRpcValue settings;
 
     keyParam.name = key_name;
     keyParam.id = default_id;
     keyParam.type = default_type;
 
-    if (_nh.hasParam(nodeName + "/pad_map/" + key_name)){
+    int id = this->declare_parameter("pad_map." + key_name + ".id", default_id);
+    std::string type = this->declare_parameter("pad_map." + key_name + ".type", "");
 
-        ros::param::get(nodeName + "/pad_map/" + key_name, settings);
-        
-        keyParam.id = int(settings[0]);
+    keyParam.id = id;
 
-        if (std::string(settings[1]) == "digital")
-            keyParam.type = DIGITAL;  
+    if (type.empty())
+      type = default_type;
 
-        if (std::string(settings[1]) == "analog")
-            keyParam.type = ANALOG;
-
+    if (type == "digital")
+      keyParam.type = DIGITAL;  
+    else if (type == "analog")
+      keyParam.type = ANALOG;
+    else{
+      RCLCPP_WARN(this->get_logger(), "Unknown type '%s' for '%s' key, set to analog", type.c_str(), key_name.c_str());
+      keyParam.type = ANALOG;
     }
 
-    else
-        ROS_WARN("Settings for %s not found, using default configuration", keyParam.name.c_str());
-            
     return keyParam;
 }
 
 
 void RoboticartsPad::waitJoystick(){
 
-    // Wait time clock
-    bool use_sim_time = false;
-    std::string use_sim_time_name;
+    // Wait time clock 
+    bool use_sim_time = this->get_parameter_or("use_sim_time", false);
 
-    if (ros::param::search("use_sim_time", use_sim_time_name))
-        ros::param::get(use_sim_time_name, use_sim_time);
-
-    if (use_sim_time == true)
-        while (getCurrentTime() == 0.0 && ros::ok())
-            ROS_INFO_ONCE("use_sim_time is true but /clock is not publishing. Waiting for valid clock time...");
-
-    // Scan joystick
-    ROS_INFO("Scanning joystick...");
-
-    if (driver == DS4DRV){
-        while (ros::topic::waitForMessage<sensor_msgs::Joy>("joy", ros::Duration(2)) == NULL && ros::ok())
-            ROS_WARN_ONCE("Joystick not found. Make sure 'ds4drv --hidraw' is installed and running");
+    if (use_sim_time == true){
+      rclcpp::Rate rate(10); 
+      while (getCurrentTime() == 0.0 && rclcpp::ok()) {
+        rclcpp::spin_some(this->get_node_base_interface());
+        RCLCPP_INFO_ONCE(this->get_logger(),
+          "use_sim_time is true but /clock is not publishing. Waiting for valid clock time...");
+        rate.sleep();
+      }
     }
 
-    if (driver == GENERIC){
-        do
-            ROS_INFO_THROTTLE(10, "Joystick without ds4drv, press any button and wait for the connection"); 
-        while(ros::topic::waitForMessage<sensor_msgs::Joy>("joy", ros::Duration(2)) == NULL && ros::ok());
-    }
+    // TODO(robert): Migrate
+    // // Scan joystick
+    // RCLCPP_INFO(this->get_logger(), "Scanning joystick...");
+
+    // if (driver == DS4DRV){
+    //     while (ros::topic::waitForMessage<sensor_msgs::Joy>("joy", ros::Duration(2)) == NULL && rclcpp::ok())
+    //         RCLCPP_WARN_ONCE(this->get_logger(), "Joystick not found. Make sure 'ds4drv --hidraw' is installed and running");
+    // }
+
+    // if (driver == GENERIC){
+    //     do
+    //         RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 10000, 
+    //           "Joystick without ds4drv, press any button and wait for the connection"); 
+    //     while(ros::topic::waitForMessage<sensor_msgs::Joy>("joy", ros::Duration(2)) == NULL && ros::ok());
+    // }
 
     last_connection = getCurrentTime();
     
@@ -132,13 +145,11 @@ void RoboticartsPad::waitJoystick(){
 
 
 double RoboticartsPad::getCurrentTime(){
-    
-    //return double(time(0));
-    return ros::Time::now().toSec(); 
+  return this->now().seconds();
 }
 
 
-void RoboticartsPad::updateJoyKey(key &key, const sensor_msgs::Joy::ConstPtr& msg){
+void RoboticartsPad::updateJoyKey(key &key, const sensor_msgs::msg::Joy::SharedPtr& msg){
 
     if (key.type == ANALOG){
         key.analog_value = msg -> axes[key.id];
@@ -165,7 +176,7 @@ void RoboticartsPad::updateJoyKey(key &key, const sensor_msgs::Joy::ConstPtr& ms
 }
 
 
-void RoboticartsPad::updateJoyValues(const sensor_msgs::Joy::ConstPtr& msg){
+void RoboticartsPad::updateJoyValues(const sensor_msgs::msg::Joy::SharedPtr& msg){
 
     // Digital values
     updateJoyKey(square_button, msg);
@@ -199,7 +210,7 @@ void RoboticartsPad::holdConnection(){
 }
 
 
-void RoboticartsPad::joyCallback(const sensor_msgs::Joy::ConstPtr& msg)
+void RoboticartsPad::joyCallback(const sensor_msgs::msg::Joy::SharedPtr& msg)
 {
   updateJoyValues(msg);
   holdConnection(); 
@@ -209,31 +220,31 @@ void RoboticartsPad::joyCallback(const sensor_msgs::Joy::ConstPtr& msg)
 
 void RoboticartsPad::printJoyValues(){
 
-    ROS_INFO("horizontal_axis_stick_left: %f", analogRead(horizontal_axis_stick_left));
-    ROS_INFO("vertical_axis_stick_left: %f", analogRead(vertical_axis_stick_left));
-    ROS_INFO("horizontal_axis_stick_right: %f", analogRead(horizontal_axis_stick_right));
-    ROS_INFO("vertical_axis_stick_right: %f", analogRead(vertical_axis_stick_right));
-    ROS_INFO("L2_trigger: %f", analogRead(L2_trigger));
-    ROS_INFO("R2_trigger: %f", analogRead(R2_trigger));
-    ROS_INFO("horizontal_cross_pad: %f", analogRead(horizontal_cross_pad));
-    ROS_INFO("vertical_cross_pad: %f", analogRead(vertical_cross_pad));
+    RCLCPP_INFO(this->get_logger(), "horizontal_axis_stick_left: %f", analogRead(horizontal_axis_stick_left));
+    RCLCPP_INFO(this->get_logger(), "vertical_axis_stick_left: %f", analogRead(vertical_axis_stick_left));
+    RCLCPP_INFO(this->get_logger(), "horizontal_axis_stick_right: %f", analogRead(horizontal_axis_stick_right));
+    RCLCPP_INFO(this->get_logger(), "vertical_axis_stick_right: %f", analogRead(vertical_axis_stick_right));
+    RCLCPP_INFO(this->get_logger(), "L2_trigger: %f", analogRead(L2_trigger));
+    RCLCPP_INFO(this->get_logger(), "R2_trigger: %f", analogRead(R2_trigger));
+    RCLCPP_INFO(this->get_logger(), "horizontal_cross_pad: %f", analogRead(horizontal_cross_pad));
+    RCLCPP_INFO(this->get_logger(), "vertical_cross_pad: %f", analogRead(vertical_cross_pad));
 
-    ROS_INFO("-------");
+    RCLCPP_INFO(this->get_logger(), "-------");
    
-    ROS_INFO("square_button: %d", digitalRead(square_button));
-    ROS_INFO("x_button: %d", digitalRead(x_button));
-    ROS_INFO("circle_button: %d", digitalRead(circle_button));
-    ROS_INFO("triangle_button: %d", digitalRead(triangle_button));
-    ROS_INFO("L1_button: %d", digitalRead(L1_button));
-    ROS_INFO("R1_button: %d", digitalRead(R1_button));
-    ROS_INFO("share_button: %d", digitalRead(share_button));
-    ROS_INFO("options_button: %d", digitalRead(options_button));
-    ROS_INFO("L3_button: %d", digitalRead(L3_button));
-    ROS_INFO("R3_button: %d", digitalRead(R3_button));
-    ROS_INFO("ps4_button: %d", digitalRead(ps4_button));
-    ROS_INFO("touchpad_button: %d", digitalRead(touchpad_button));
+    RCLCPP_INFO(this->get_logger(), "square_button: %d", digitalRead(square_button));
+    RCLCPP_INFO(this->get_logger(), "x_button: %d", digitalRead(x_button));
+    RCLCPP_INFO(this->get_logger(), "circle_button: %d", digitalRead(circle_button));
+    RCLCPP_INFO(this->get_logger(), "triangle_button: %d", digitalRead(triangle_button));
+    RCLCPP_INFO(this->get_logger(), "L1_button: %d", digitalRead(L1_button));
+    RCLCPP_INFO(this->get_logger(), "R1_button: %d", digitalRead(R1_button));
+    RCLCPP_INFO(this->get_logger(), "share_button: %d", digitalRead(share_button));
+    RCLCPP_INFO(this->get_logger(), "options_button: %d", digitalRead(options_button));
+    RCLCPP_INFO(this->get_logger(), "L3_button: %d", digitalRead(L3_button));
+    RCLCPP_INFO(this->get_logger(), "R3_button: %d", digitalRead(R3_button));
+    RCLCPP_INFO(this->get_logger(), "ps4_button: %d", digitalRead(ps4_button));
+    RCLCPP_INFO(this->get_logger(), "touchpad_button: %d", digitalRead(touchpad_button));
 
-    ROS_INFO("-------------------------------------");
+    RCLCPP_INFO(this->get_logger(), "-------------------------------------");
 }
 
 
@@ -268,10 +279,10 @@ float RoboticartsPad::fmultiple(float value, float multiple, bool up, uint8_t pr
     float result;
 
     iremainder = ivalue % imultiple;
-    //ROS_INFO("diff: %d", imultiple-iremainder);
+    //RCLCPP_INFO(this->get_logger(), "diff: %d", imultiple-iremainder);
 
     // Approximates 4.59999 to 4.6
-    if ( imultiple-iremainder <= 10) 
+    if ( imultiple-iremainder <= 10)
         iremainder = -(imultiple-iremainder);
 
     if (up == true)
@@ -285,10 +296,10 @@ float RoboticartsPad::fmultiple(float value, float multiple, bool up, uint8_t pr
     else
         result = -iresult/float(exp);
 
-    // ROS_INFO("ivalue: %d", ivalue);
-    // ROS_INFO("imultiple: %d", imultiple);
-    // ROS_INFO("iremainder: %d", iremainder);
-    // ROS_INFO("result: %f", result);
+    // RCLCPP_INFO(this->get_logger(), "ivalue: %d", ivalue);
+    // RCLCPP_INFO(this->get_logger(), "imultiple: %d", imultiple);
+    // RCLCPP_INFO(this->get_logger(), "iremainder: %d", iremainder);
+    // RCLCPP_INFO(this->get_logger(), "result: %f", result);
 
     return result;
 }   
@@ -371,7 +382,7 @@ void RoboticartsPad::printTwist(float linear_limit, float angular_limit){
 
     if ((linear_limit != last_linear_limit) || (angular_limit != last_angular_limit)) {
 
-        ROS_INFO("Joystick : Linear X: %.3f Linear Y: %.3f Angular Z: %.3f", 
+        RCLCPP_INFO(this->get_logger(), "Joystick : Linear X: %.3f Linear Y: %.3f Angular Z: %.3f", 
                                 linear_limit, linear_limit, angular_limit);
         
         last_linear_limit = linear_limit;
@@ -467,9 +478,9 @@ float RoboticartsPad::getTwistRange(key &positive_key, key &negative_key, uint8_
 }
 
 
-geometry_msgs::Twist RoboticartsPad::getTwistFromPad(){
+geometry_msgs::msg::Twist RoboticartsPad::getTwistFromPad(){
 
-    geometry_msgs::Twist twist;
+    geometry_msgs::msg::Twist twist;
     float linear_limit, angular_limit;
 
     linear_limit  = getTwistLimit(triangle_button, x_button, LINEAR); // Increment, decrement
@@ -493,14 +504,14 @@ geometry_msgs::Twist RoboticartsPad::getTwistFromPad(){
 }
 
 
-void RoboticartsPad::pubTwist(geometry_msgs::Twist twist, uint8_t precission){
+void RoboticartsPad::pubTwist(geometry_msgs::msg::Twist twist, uint8_t precission){
 
     int64_t exp = pow(10, precission);
 
     twist.linear.x = std::round(twist.linear.x*exp)/float(exp);
     twist.linear.y = std::round(twist.linear.y*exp)/float(exp);
     twist.angular.z = std::round(twist.angular.z*exp)/float(exp);
-    cmd_vel_pub.publish(twist);
+    cmd_vel_pub->publish(twist);
 }
 
 
@@ -514,8 +525,8 @@ void RoboticartsPad::pubZeroTwistOnce(){
 
     if(zeroTwistFlag){
         
-        geometry_msgs::Twist zero_twist;
-        cmd_vel_pub.publish(zero_twist);
+        geometry_msgs::msg::Twist zero_twist;
+        cmd_vel_pub->publish(zero_twist);
         zeroTwistFlag = false;
     }
 }
@@ -532,9 +543,9 @@ uint8_t RoboticartsPad::checkConnection(){
     int connection;
     double current_time = getCurrentTime();
 
-    //ROS_INFO("current: %f", current_time);
-    //ROS_INFO("last: %f", last_connection);
-    //ROS_INFO("time diff: %f", current_time-last_connection);
+    //RCLCPP_INFO(this->get_logger(), "current: %f", current_time);
+    //RCLCPP_INFO(this->get_logger(), "last: %f", last_connection);
+    //RCLCPP_INFO(this->get_logger(), "time diff: %f", current_time-last_connection);
 
     if(current_time - last_connection < TIMEOUT_CONNECTION) 
         connection = CONNECTED;
@@ -551,10 +562,10 @@ void RoboticartsPad::printJoystickState(int print_state){
     if(print_state != last_print_state){
 
         if (print_state == CONNECTED)
-            ROS_INFO("Joystick connected [Last sync: %f]", getCurrentTime() - last_connection );
+            RCLCPP_INFO(this->get_logger(), "Joystick connected [Last sync: %f]", getCurrentTime() - last_connection );
                     
         if (print_state == DISCONNECTED)
-            ROS_ERROR("Lost joystick connection [Last sync: %f]", getCurrentTime() - last_connection );
+            RCLCPP_ERROR(this->get_logger(), "Lost joystick connection [Last sync: %f]", getCurrentTime() - last_connection );
                     
         last_print_state = print_state;
     }
@@ -563,31 +574,23 @@ void RoboticartsPad::printJoystickState(int print_state){
 
 void RoboticartsPad::run(){
 
-    geometry_msgs::Twist twist;
-    ros::Rate loop_rate(50);
+  geometry_msgs::msg::Twist twist;
 
-    while (ros::ok()){
+  uint8_t connection = checkConnection();
+  printJoystickState(connection);
 
-        uint8_t connection = checkConnection();
-        printJoystickState(connection);
+  if (connection == CONNECTED){
 
-        if (connection == CONNECTED){
-
-            if(deadManButton()){
-                twist = getTwistFromPad();
-                pubTwist(twist);
-                resetPubZeroTwistOnce();
-            }
-            else
-                pubZeroTwistOnce();        
-        }
-
-        if (connection == DISCONNECTED)
-            pubZeroTwistOnce();
-           
-        ros::spinOnce();
-        loop_rate.sleep();
-
+      if(deadManButton()){
+          twist = getTwistFromPad();
+          pubTwist(twist);
+          resetPubZeroTwistOnce();
+      }
+      else
+          pubZeroTwistOnce();        
   }
 
+  if (connection == DISCONNECTED)
+      pubZeroTwistOnce();
+          
 }

@@ -1,20 +1,21 @@
-
-pad_map:
-
-  square_button:   [3,  'digital'] # X button
-  x_button:        [0,  'digital'] # A button
-  circle_button:   [1,  'digital'] # B button
-  triangle_button: [4,  'digital'] # Y button
-  L1_button:       [6,  'digital'] 
-  R1_button:       [7,  'digital'] 
-  L3_button:       [13, 'digital']
-  R3_button:       [14, 'digital']
-
-  L2_trigger:                  [5,  'analog']
-  R2_trigger:                  [4,  'analog']
-  horizontal_axis_stick_left:  [0,  'analog']
-  vertical_axis_stick_left:    [1,  'analog']
-  horizontal_axis_stick_right: [2,  'analog']
-  vertical_axis_stick_right:   [3,  'analog']
-  horizontal_cross_pad:        [6,  'analog']
-  vertical_cross_pad:          [7,  'analog']
+---
+/**:
+  roboticarts_pad:
+    ros__parameters:
+      pad_map:
+        square_button:   { id: 3,  type: digital } # X button
+        x_button:        { id: 0,  type: digital } # A button
+        circle_button:   { id: 1,  type: digital } # B button
+        triangle_button: { id: 4,  type: digital } # Y button
+        L1_button:       { id: 6,  type: digital } 
+        R1_button:       { id: 7,  type: digital } 
+        L3_button:       { id: 13, type: digital }
+        R3_button:       { id: 14, type: digital }
+        L2_trigger:                  { id: 5, type: analog }
+        R2_trigger:                  { id: 4, type: analog }
+        horizontal_axis_stick_left:  { id: 0, type: analog }
+        vertical_axis_stick_left:    { id: 1, type: analog }
+        horizontal_axis_stick_right: { id: 2, type: analog }
+        vertical_axis_stick_right:   { id: 3, type: analog }
+        horizontal_cross_pad:        { id: 6, type: analog }
+        vertical_cross_pad:          { id: 7, type: analog }

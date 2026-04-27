@@ -2,17 +2,17 @@
 
 ## Basic installation
 
-Install this ROS package, for example inside ```~/catkin_ws``` workspace
+Install this ROS package, for example inside ```~/ros2_ws``` workspace
 
 ```
-cd ~/catkin_ws/src
+cd ~/ros2_ws/src
 git clone https://github.com/RoboticArts/roboticarts_pad.git
 ```
 
 Install ROS dependencies
 
 ```
-$ cd ~/catkin_ws
+$ cd ~/ros2_ws
 $ rosdep install --from-paths src --ignore-src -r -y
 $ sudo apt-get install ros-$ROS_DISTRO-joy
 ```
@@ -20,7 +20,7 @@ $ sudo apt-get install ros-$ROS_DISTRO-joy
 Build the workspace
 
 ```
-catkin_make
+colcon build
 source devel/setup.bash
 ```
 
@@ -60,7 +60,7 @@ If you want to check that your pad is connected to your machine install ```jstes
 
 ```
 $ sudo apt-get update
-$ sudo apt-get install -y jstest-gtk
+$ sudo apt-get install -y joystick
 ```
 
 Then, go to ```/dev/input``` and check the devices connected
@@ -86,15 +86,11 @@ $ jstest js1
 Launch ```roboticarts_pad``` package to control your robots:
 
 ```
-$ roslaunch roboticarts_pad roboticarts_pad.launch
+$ ros2 launch roboticarts_pad roboticarts_pad.launch.py
 ```
 
 Check the output on the ```cmd_vel``` topic
 
 ```
-$ rostopic echo /cmd_vel
+$ ros2 topic echo /cmd_vel
 ```
-
-## To do
-
-Adding explanation about how to use this pacakge
